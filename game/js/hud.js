@@ -5,6 +5,8 @@ import { FORMATIONS, GOALS } from './config.js';
 import { G, headingDeg, leg, nextRing, speedKt } from './state.js';
 import { clamp } from './rng.js';
 import { H, W } from './render.js';
+const REDUCED_MOTION = typeof matchMedia !== 'undefined'
+  && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function panel(ctx, x, y, w, h, r = 9) {
   ctx.beginPath(); ctx.roundRect(x, y, w, h, r);
@@ -75,10 +77,11 @@ export function renderHud(ctx) {
   text(ctx, 'HDG ' + String(Math.round(hdg)).padStart(3, '0') + '°', W / 2, 74, 15, '#ffe9b0');
 
   // Top-left: leg and score. Top-right: stamina and flock count.
-  panel(ctx, 88, 10, 326, 62);
-  text(ctx, 'MURMURATION LINE · 41 BIRDS', 104, 32, 14, '#ffe9b0', 'left');
-  text(ctx, 'LEG ' + (G.leg + 1) + ' · ' + L.name.toUpperCase(), 104, 52, 15, '#ffd98a', 'left');
-  text(ctx, 'SCORE ' + G.score.toLocaleString('en-US'), 300, 52, 15, '#ffffff', 'left');
+  panel(ctx, 88, 10, 340, 82);
+  text(ctx, 'MURMURATION LINE · 41 BIRDS', 104, 30, 14, '#ffe9b0', 'left');
+  text(ctx, 'LEG ' + (G.leg + 1) + ' · ' + L.name.toUpperCase(), 104, 50, 15, '#ffd98a', 'left');
+  text(ctx, 'SCORE ' + G.score.toLocaleString('en-US'), 412, 50, 14, '#ffffff', 'right');
+  text(ctx, L.mission, 104, 72, 11.5, '#cfe6ff', 'left', 400);
   panel(ctx, W - 340, 10, 252, 62);
   text(ctx, 'STAMINA', W - 324, 34, 13, '#ffd98a', 'left');
   ctx.beginPath(); ctx.roundRect(W - 324, 42, 150, 15, 7);
@@ -94,14 +97,42 @@ export function renderHud(ctx) {
   FORMATIONS.forEach((f, i) => {
     const x = 88 + i * 118, y = H - 102;
     const active = i === G.form;
-    const wanted = next && next.kind === 'form' && next.formReq === i && next.z - G.z < 1100;
+    const wanted = next && next.z - G.z < 1100 && ((next.kind === 'form' && next.formReq === i) || (next.kind === 'speed' && i === 1));
     ctx.beginPath(); ctx.roundRect(x, y, 108, 36, 9);
     ctx.fillStyle = active ? 'rgba(122,74,20,0.94)' : 'rgba(14,14,34,0.62)';
     ctx.fill();
     ctx.strokeStyle = active ? '#ffd34d' : wanted && Math.sin(G.time * 6) > 0 ? '#c39bff' : 'rgba(255,205,120,0.4)';
     ctx.lineWidth = active || wanted ? 2.6 : 1.2; ctx.stroke();
-    text(ctx, f.key + ' ' + f.name, x + 54, y + 24, 16, active ? '#fff6da' : '#d9c9a8');
+    text(ctx, f.key + ' ' + f.name, x + 62, y + 24, 16, active ? '#fff6da' : '#d9c9a8');
+    if (wanted && !active) text(ctx, '▲', x + 54, y - 4, 13, next.kind === 'speed' ? '#5eead4' : '#c39bff');
+    // Formation glyph: dot pattern of the shape, so all four silhouettes
+    // are visible in every frame, not only the one currently flown.
+    ctx.fillStyle = active ? '#ffd34d' : 'rgba(255,220,170,0.75)';
+    const gx = x + 17, gy = y + 18;
+    const dots = i === 0 ? [[0, -7], [-6, -2], [6, -2], [-11, 4], [11, 4]]
+      : i === 1 ? [[0, -8], [-4, -2], [4, -2], [-8, 5], [0, 5], [8, 5]]
+      : i === 2 ? [[0, -6], [-6, -3], [6, -3], [-7, 3], [0, 1], [7, 3], [0, 7]]
+      : [[-10, 3], [-5, -5], [0, 3], [5, -5], [10, 3]];
+    for (const [ddx, ddy] of dots) {
+      ctx.beginPath(); ctx.arc(gx + ddx, gy + ddy, 2.1, 0, Math.PI * 2); ctx.fill();
+    }
   });
+
+  // Objective queue: the next three rings, so morph planning is visible.
+  const upcoming = G.rings.filter((r) => !r.hit && !r.missed && r.z > G.z - 30).slice(0, 3);
+  if (upcoming.length && G.phase === 'fly') {
+    const names = upcoming.map((r) => r.kind === 'form'
+      ? FORMATIONS[r.formReq].name + ' GATE'
+      : r.kind === 'speed' ? 'SPEED ' + r.speedReq + 'KT · 2+SHIFT'
+      : r.kind === 'thermal' ? 'ROSE +STAMINA' : 'GOLD RING');
+    panel(ctx, 580, H - 102, 452, 36, 9);
+    const queueText = 'NEXT  ' + names.join('  →  ');
+    let qf = 15; ctx.font = '700 ' + qf + 'px Georgia, serif';
+    while (ctx.measureText(queueText).width > 436 && qf > 11) {
+      qf--; ctx.font = '700 ' + qf + 'px Georgia, serif';
+    }
+    text(ctx, queueText, 806, H - 78, qf, '#ffe9b0');
+  }
 
   // Artificial horizon + vario, bottom-right corner.
   const hx = W - 150, hy = H - 128;
@@ -118,7 +149,7 @@ export function renderHud(ctx) {
   ctx.beginPath(); ctx.moveTo(hx - 24, hy); ctx.lineTo(hx - 7, hy);
   ctx.moveTo(hx + 7, hy); ctx.lineTo(hx + 24, hy); ctx.stroke();
   text(ctx, 'VARIO ' + (G.vy >= 0 ? '+' : '') + G.vy.toFixed(1), hx, hy + 44, 13, '#ffeecb');
-  text(ctx, 'WIND ' + (L.wind + G.gustNow >= 0 ? '→' : '←') + Math.abs((L.wind + G.gustNow) * 1.944).toFixed(0) + 'kt', hx + 58, hy - 40, 12, '#cfe6ff', 'right');
+  text(ctx, 'WIND ' + (L.wind + G.gustNow >= 0 ? '→' : '←') + Math.abs((L.wind + G.gustNow) * 1.944).toFixed(0) + 'kt', hx + 72, hy - 34, 12, '#cfe6ff', 'right');
 
   // Bottom counter strip: rings, combo, thermals, rival, next objective,
   // course progress. One strip, nothing else along the bottom.
@@ -138,6 +169,11 @@ export function renderHud(ctx) {
   ];
   items.forEach((s, i) => {
     text(ctx, s, 96 + i * 188, H - 26, 18, i === 1 && combo >= 4 ? '#ffd34d' : '#ffffff');
+  });
+  // Goal pips: seven dots, lit as each leg goal is met.
+  GOALS.forEach((g, i) => {
+    ctx.beginPath(); ctx.arc(1036 - 36 + i * 12, H - 14, 3.2, 0, Math.PI * 2);
+    ctx.fillStyle = g.test(G) ? '#8fe3a8' : 'rgba(255,255,255,0.28)'; ctx.fill();
   });
   if (G.combo > 1 && G.comboT > 0) {
     ctx.fillStyle = 'rgba(255,211,77,0.85)';
@@ -200,7 +236,7 @@ export function renderHud(ctx) {
     text(ctx, G.radio, 102, H - 146, 16, '#d9ecff', 'left', 400);
   }
   if (G.warn && G.phase === 'fly') {
-    const blink = Math.sin(G.time * 6) > -0.2;
+    const blink = REDUCED_MOTION || Math.sin(G.time * 6) > -0.2;
     if (blink) {
       ctx.font = '700 17px Georgia, serif';
       const tw = ctx.measureText('⚠ ' + G.warn).width + 32;

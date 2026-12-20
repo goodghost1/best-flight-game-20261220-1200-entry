@@ -42,14 +42,27 @@ export function renderTitle(ctx) {
         : i === 1 ? [(m % 3 - 1) * 17, 12 + Math.floor(m / 3) * 15]
         : i === 2 ? [Math.cos(m * 2.4) * 44, 16 + Math.sin(m * 2.4) * 17]
         : [Math.sin(m * 1.15) * 62, 8 + m * 5.5];
-      drawBird(ctx, x + off[0], y - 14 + off[1], 34, 1.1 + m * 0.6, 0, { detail: true });
+      drawBird(ctx, x + off[0], y - 34 + off[1] * 0.72, 30, 1.1 + m * 0.6, 0, { detail: true });
     }
-    drawBird(ctx, x, y - 18, 104, 1.1 + i * 0.9, (i - 1.5) * 0.07);
-    title(ctx, f.key + ' ' + f.name, x, y + 36, 19, '#ffd98a');
+    drawBird(ctx, x, y - 30, 82, 1.1 + i * 0.9, (i - 1.5) * 0.07);
+    title(ctx, f.key + ' ' + f.name, x, y + 38, 19, '#ffd98a');
     body(ctx, ['balanced, wide gate', 'fast, hungry', 'rests, sharp turn', 'wide, climbs'][i], x, y + 56, 13, '#d9c9a8');
   });
-  body(ctx, 'ENTER  fly      ← →  choose leg      H  help      Arrows/WASD steer · 1-4 morph', W / 2, 668, 20, '#ffffff');
-  body(ctx, 'Leg ' + (G.leg + 1) + ' — ' + LEGS[G.leg].name, W / 2, 694, 17, '#ffd98a');
+  body(ctx, 'ENTER  fly      ← →  choose leg      H  help      Arrows/WASD steer · 1-4 morph', W / 2, 664, 20, '#ffffff');
+  // Migration route: three legs, selected one lit, finished ones ticked.
+  LEGS.forEach((L, i) => {
+    const x = W / 2 + (i - 1) * 300;
+    const done = G.finishedLegs[i];
+    ctx.beginPath(); ctx.arc(x - 118, 680, 6, 0, Math.PI * 2);
+    ctx.fillStyle = done ? '#8fe3a8' : i === G.leg ? '#ffd34d' : 'rgba(255,238,203,0.4)';
+    ctx.fill();
+    if (i < 2) {
+      ctx.strokeStyle = 'rgba(255,220,170,0.45)'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(x - 108, 680); ctx.lineTo(x + 182, 680); ctx.stroke();
+    }
+    body(ctx, (done ? '✓ ' : '') + 'Leg ' + (i + 1) + ' ' + L.name, x, 702, 16,
+      i === G.leg ? '#ffd98a' : '#cbbfa5');
+  });
 }
 
 export function bestScore(legIdx) {
@@ -59,7 +72,14 @@ export function bestScore(legIdx) {
 export function saveBest(legIdx, score) {
   try {
     if (score > bestScore(legIdx)) localStorage.setItem('murmuration-best-' + legIdx, String(score));
+    localStorage.setItem('murmuration-stamps', JSON.stringify([...G.stamps]));
   } catch { /* storage unavailable: best score is optional */ }
+}
+export function loadStamps() {
+  try {
+    const ids = JSON.parse(localStorage.getItem('murmuration-stamps') || '[]');
+    if (Array.isArray(ids)) for (const id of ids) if (STAMPS.some((st) => st.id === id)) G.stamps.add(id);
+  } catch { /* storage unavailable */ }
 }
 
 export function renderBrief(ctx) {
@@ -67,14 +87,14 @@ export function renderBrief(ctx) {
   const L = leg();
   card(ctx, W / 2 - 430, 104, 860, 500);
   title(ctx, 'LEG ' + (G.leg + 1) + ' — ' + L.name.toUpperCase(), W / 2, 168, 40);
-  body(ctx, L.sub, W / 2, 202, 19, '#ffd98a');
+  body(ctx, L.sub + ' · ' + L.mission.toLowerCase(), W / 2, 202, 19, '#ffd98a');
   const lines = [
-    'Steer arrows/WASD or mouse · 1-4 morph · Space flap · Shift dive.',
+    'Steer arrows/WASD or mouse · 1-4 morph (touch: two-tap) · Space flap · Shift dive.',
     'Thread ' + L.rings + ' rings. Gold pays, rose refills stamina,',
     'violet gates want their named formation, teal wants speed.',
-    'Ride ' + L.thermals + ' thermal spirals — RIBBON climbs them hardest,',
+    'Ride ' + L.thermals + ' pink thermal spirals (not rings) — RIBBON climbs them hardest,',
     'BALL rests the flock, ARROW is fast and hungry, V is balanced.',
-    'Beat the grey rival flock, keep 41 birds together, then',
+    'Beat the tan rival flock, keep 41 birds together, then',
     'water-land centred under 46 kt with 39+ birds for an S.',
     'Par ' + L.par.toLocaleString('en-US') + ' · combo to x5 · 7 goals · 8 stamps to collect' +
       (bestScore(G.leg) ? ' · your best ' + bestScore(G.leg).toLocaleString('en-US') : ''),
@@ -94,7 +114,7 @@ export function renderPause(ctx) {
   card(ctx, W / 2 - 300, 220, 600, 270);
   title(ctx, 'PAUSED', W / 2, 300, 44);
   body(ctx, 'The flock holds its line, waiting.', W / 2, 344, 19);
-  body(ctx, 'P / ESC resume · R refly leg · H help · M mute', W / 2, 402, 19, '#ffd98a');
+  body(ctx, 'P / ESC resume · R refly leg · H help · T title · M mute', W / 2, 402, 19, '#ffd98a');
 }
 
 export function renderHelp(ctx) {
@@ -109,7 +129,7 @@ export function renderHelp(ctx) {
     ['Rings', 'Gold score · rose stamina · violet shape · teal speed'],
     ['Stamina', 'ARROW and flapping drain it; BALL and thermals restore it'],
     ['Landing', 'Buoy-lit water: BALL to slow into the green 37-46 kt band, centred = S'],
-    ['Camera / sound', 'C close camera · M mute · P pause · R refly · gamepad supported'],
+    ['Camera / sound', 'C camera chase/wide/close · M mute · P pause · R refly · gamepad supported'],
   ];
   rows.forEach((r, i) => {
     body(ctx, r[0], W / 2 - 400, 206 + i * 44, 20, '#ffd98a', 'left');
@@ -149,6 +169,13 @@ export function renderReport(ctx) {
     body(ctx, (got ? '★ ' : '☆ ') + s.name, W / 2 + 90, 370 + i * 27, 18,
       got ? '#ffd34d' : '#b8a888', 'left');
   });
+  // Campaign grade when all three legs are finished in one migration.
+  if (G.leg === 2 && G.finishedLegs.filter(Boolean).length === 3) {
+    const grades = G.finishedLegs.map((f) => f.grade).join(' · ');
+    const sCount = G.finishedLegs.filter((f) => f.grade === 'S').length;
+    title(ctx, 'MIGRATION COMPLETE — grades ' + grades +
+      (sCount === 3 ? ' · PERFECT MIGRATION' : ''), W / 2, 566, 21, '#8fe3a8');
+  }
   const next = G.leg < LEGS.length - 1
     ? 'ENTER — next leg: ' + LEGS[G.leg + 1].name
     : 'ENTER — fly the migration again';

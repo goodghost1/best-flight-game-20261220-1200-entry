@@ -1,10 +1,16 @@
 *{box-sizing:border-box}
 html,body{margin:0;padding:0;background:#141021;min-height:100%}
-body{font-family:Georgia,'Times New Roman',serif;color:#f7ead2}
-#stage{max-width:1280px;margin:0 auto;padding:10px}
+body{font-family:Georgia,'Times New Roman',serif;color:#f7ead2;overscroll-behavior:none}
+#stage{width:min(1280px,100%,calc((100dvh - 56px)*16/9));margin:0 auto;padding:10px}
 canvas{display:block;touch-action:none;width:100%;height:auto;background:#2b1d3d;border:2px solid #57406e;border-radius:10px;box-shadow:0 18px 50px rgba(0,0,0,.55)}
 canvas:focus{outline:3px solid #ffd34d;outline-offset:2px}
 #hint{text-align:center;font-size:14px;letter-spacing:.02em;color:#cdb9dd;padding:8px 4px 2px}
 
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden;
   clip: rect(0 0 0 0); white-space: nowrap; }
+
+@media (pointer:coarse){#hint{display:none}}
+#touchbar{display:none;gap:8px;justify-content:center;padding:8px 0 2px}
+#touchbar button{font:700 15px Georgia,serif;color:#ffeecb;background:#2b1d4e;border:2px solid #8a6db8;border-radius:10px;padding:12px 18px;touch-action:none}
+#touchbar button:active{background:#57406e}
+@media (pointer:coarse){#touchbar{display:flex}#stage{width:min(1280px,100%,calc((100dvh - 96px)*16/9))}}

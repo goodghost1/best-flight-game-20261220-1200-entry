@@ -11,7 +11,7 @@ export const G = {
   x: 0, y: 92, z: 0, vx: 0, vy: 0, speed: 26, bank: 0, pitch: 0,
   flapPhase: 0, flapping: 0, stamina: 100, birds: FLOCK_SIZE,
   form: 0, formFrom: 0, morphT: 1, formsUsed: new Set([0]),
-  score: 0, totalScore: 0, combo: 0, bestCombo: 0,
+  score: 0, combo: 0, bestCombo: 0,
   ringsHit: 0, ringsMissed: 0, thermalsRidden: 0, rivalRings: 0,
   rings: [], thermals: [], rainCells: [], landingZ: 0,
   toast: '', toastT: 0, radio: '', radioT: 0, radioIdx: 0,
@@ -35,6 +35,7 @@ export function newLeg(legIdx, seed) {
   G.leg = legIdx; G.seed = seed; G.time = 0; G.clock = 0;
   if (legIdx === 0) G.finishedLegs = [];
   G.morphQueue = -1; G.hints = new Set(); G.overlay = null; G.drainRate = 0;
+  G.comboT = 0; // camera mode persists across legs
   G.x = 0; G.y = 92; G.z = 0; G.vx = 0; G.vy = 0; G.speed = 26;
   G.bank = 0; G.pitch = 0; G.flapPhase = 0; G.flapping = 0;
   G.stamina = 100; G.birds = FLOCK_SIZE;
@@ -48,9 +49,10 @@ export function newLeg(legIdx, seed) {
   G.comboT = 0; G.particles = []; G.popups = [];
   G.landingZ = L.length - 240;
 
-  const kinds = ['gold', 'gold', 'thermal', 'form', 'gold', 'speed',
-    'gold', 'form', 'thermal', 'speed', 'form', 'gold'];
-  const formReqs = [3, 2, 1]; // RIBBON, BALL, ARROW gates in order
+  // Each leg is its own mission: ring composition, gate order, rival pace
+  // and thermal strength all differ (config.js LEGS), not just palette.
+  const kinds = L.kinds;
+  const formReqs = L.formReqs;
   let fi = 0;
   G.rings = kinds.map((kind, i) => {
     const t = i / (kinds.length - 1);
@@ -122,7 +124,10 @@ export function nextRing() {
 function ringCrossed(r) {
   const dx = G.x - r.x, dy = G.y - r.y;
   const dist = Math.hypot(dx, dy);
-  const catchR = r.radius + form().gate;
+  // Gate width blends with the morph: the shape must exist to earn it.
+  const gateBlend = lerp(FORMATIONS[G.formFrom].gate, form().gate,
+    G.morphT * G.morphT * (3 - 2 * G.morphT));
+  const catchR = r.radius + gateBlend;
   if (dist > catchR) {
     r.missed = true; G.ringsMissed++; G.combo = 0; G.comboT = 0;
     toast('Ring missed — combo broken. The flock regroups.');
@@ -144,10 +149,13 @@ function ringCrossed(r) {
     G.stamina = clamp(G.stamina + 22, 0, 100);
     note = ' +stamina';
   }
+  // Perfect centre thread pays half again; edge graze risks a bird below.
+  const perfect = dist <= catchR * 0.35;
+  if (perfect) { pts = Math.round(pts * 1.5); note = ' PERFECT centre' + note; }
   G.score += pts * mult;
   burst(r.x, r.y, r.z, r.kind === 'thermal' ? 'pink' : 'gold', 26);
   G.popups.push({ x: r.x, y: r.y + 16, z: r.z, life: 1.6,
-    text: '+' + (pts * mult).toLocaleString('en-US') });
+    text: (perfect ? 'PERFECT +' : '+') + (pts * mult).toLocaleString('en-US') });
   toast(RING_KINDS[r.kind].label + ' +' + (pts * mult).toLocaleString('en-US') +
     '  combo x' + mult + note);
   if (dist > catchR - 4 && G.form !== 3 && G.birds > 30) {
@@ -156,10 +164,10 @@ function ringCrossed(r) {
   }
   if (G.form === 0) stamp('first-v');
   if (G.form === 2) stamp('ball');
-  if (G.form === 3 && dist > r.radius) stamp('ribbon');
+  if (G.form === 3 && (dist > r.radius || (r.kind === 'form' && r.formReq === 3))) stamp('ribbon');
   if (r.kind === 'speed' && G.form === 1 && speedKt() >= r.speedReq) stamp('arrow');
   if (mult >= 5) stamp('combo5');
-  return 'hit';
+  return perfect ? 'perfect' : 'hit';
 }
 
 function finishLanding(forcedGrade) {
@@ -214,7 +222,7 @@ export function update(dt, input) {
       G.radioT = 6;
     } else if (G.z >= 240 && G.z < 520 && !G.hints.has('morph')) {
       G.hints.add('morph');
-      G.radio = 'SARI: "Keys 1-4 morph the formation. Space flaps, Shift dives."';
+      G.radio = 'SARI: "Keys 1-4 morph — try 4 RIBBON now, then back to 1 V. Space flaps, Shift dives."';
       G.radioT = 6;
     }
   }
@@ -228,9 +236,9 @@ export function update(dt, input) {
     G.radioT = 6;
   }
   const upcoming = nextRing();
-  if (upcoming && upcoming.z - G.z < 950 && upcoming.z - G.z > 700) {
+  if (upcoming && upcoming.z - G.z < 320 && upcoming.z - G.z > 60) {
     const hintKey = upcoming.kind + upcoming.i;
-    if (!G.hints.has(hintKey) && G.leg === 0) {
+    if (!G.hints.has(hintKey)) { // gate hints every leg: missions differ
       G.hints.add(hintKey);
       if (upcoming.kind === 'form') toast('Violet gate ahead — morph to ' + FORMATIONS[upcoming.formReq].name + ' (key ' + FORMATIONS[upcoming.formReq].key + ')');
       else if (upcoming.kind === 'speed') toast('Teal speed gate — ARROW (2) + Shift dive to ' + upcoming.speedReq + ' kt');
@@ -238,6 +246,7 @@ export function update(dt, input) {
     }
   }
   while (G.radioIdx < RADIO.length && prog >= RADIO[G.radioIdx][0]) {
+    if (G.radioT > 1.5) break; // never overwrite a fresh hint
     G.radio = RADIO[G.radioIdx][1]; G.radioT = 6; G.radioIdx++;
   }
 
@@ -265,15 +274,19 @@ export function update(dt, input) {
     if (d < t.radius && G.y < t.top) { inTh = i; lift = 13 * F.thermal * (1 - d / t.radius * 0.5); }
   });
   if (inTh >= 0) {
-    const gain = Math.min(6.5 * F.thermal * dt, 100 - G.stamina);
+    const gain = Math.min(6.5 * F.thermal * L.thermalGain * dt, 100 - G.stamina);
     G.stamina = clamp(G.stamina + gain, 0, 100);
     G.thermalGain += gain;
     if (!G.thermalCounted.has(inTh)) {
       G.thermalCounted.add(inTh); G.thermalsRidden++;
-      toast('THERMAL — the flock rises, stamina returning');
+      // A rested straggler rejoins from the reeds on each counted thermal.
+      if (G.birds < FLOCK_SIZE) {
+        G.birds++;
+        toast('THERMAL — a rested bird rejoins, ' + G.birds + ' flying');
+      } else toast('THERMAL — the flock rises, stamina returning');
       events.push('thermal');
     }
-    if (G.thermalGain >= 40) stamp('thermal');
+    if (G.thermalGain >= 25) stamp('thermal');
   } else if (G.inThermal >= 0) {
     G.thermalGain = 0;
   }
@@ -296,13 +309,13 @@ export function update(dt, input) {
   G.speed = lerp(G.speed, clamp(targetSpeed, 11, 46), Math.min(1, dt * 0.9));
 
   // Stamina economy.
-  let drain = F.drain + flap * 4.3 + Math.max(0, steerY) * 1.1 + G.rainNow * 2.2;
+  let drain = F.drain + flap * 4.3 + Math.max(0, steerY) * 1.1 + G.rainNow * 1.4;
   if (inTh >= 0) drain -= 2;
   G.drainRate = drain;
   G.stamina = clamp(G.stamina - drain * dt, 0, 100);
-  if (G.stamina <= 0 || (G.rainNow && G.stamina < 18)) {
+  if (G.stamina <= 0 || (G.rainNow && G.stamina < 12)) {
     G.tiredT += dt;
-    if (G.tiredT > 6 && G.birds > 30) {
+    if (G.tiredT > 9 && G.birds > 30) {
       G.tiredT = 0; G.birds--;
       toast('A tired bird drops to the reeds — ' + G.birds + ' still flying');
       events.push('warn');
@@ -326,7 +339,7 @@ export function update(dt, input) {
     }
   }
   // Rival grey flock: deterministic ring pace to beat.
-  G.rivalRings = Math.min(11, Math.floor(prog * 12 * 0.85));
+  G.rivalRings = Math.min(11, Math.floor(prog * 12 * L.rivalPace));
 
   // Touchdown: water landing on the buoy strip, crash elsewhere.
   if (G.y <= 6) {

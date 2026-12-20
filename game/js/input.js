@@ -4,18 +4,17 @@ import { clamp } from './rng.js';
 
 export const keys = new Set();
 export const pointer = { down: false, x: 0, y: 0, seen: false };
-const pressed = [];
+export const touchBtn = { flap: false, dive: false };
 
 export function attachInput(canvas, onEvent) {
   window.addEventListener('keydown', (e) => {
     const k = e.key.toLowerCase();
     if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
-    if (!keys.has(k)) pressed.push(k);
     keys.add(k);
     if (!e.repeat) onEvent('key', k);
   });
   window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
-  window.addEventListener('blur', () => { keys.clear(); pointer.down = false; });
+  window.addEventListener('blur', () => { keys.clear(); pointer.down = false; touchBtn.flap = false; touchBtn.dive = false; });
   canvas.addEventListener('pointercancel', () => { pointer.down = false; });
   const setPointer = (e) => {
     const r = canvas.getBoundingClientRect();
@@ -35,6 +34,20 @@ export function attachInput(canvas, onEvent) {
   canvas.addEventListener('touchstart', (e) => {
     if (e.touches.length === 2) onEvent('twotap');
   }, { passive: true });
+  // Touch overlay buttons (shown only on coarse pointers via CSS).
+  const hold = (id, prop) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener('pointerdown', (e) => { e.preventDefault(); touchBtn[prop] = true; onEvent('pointerdown'); });
+    for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) {
+      el.addEventListener(ev, () => { touchBtn[prop] = false; });
+    }
+  };
+  hold('tb-flap', 'flap'); hold('tb-dive', 'dive');
+  const morphBtn = document.getElementById('tb-morph');
+  if (morphBtn) morphBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); onEvent('twotap'); });
+  const pauseBtn = document.getElementById('tb-pause');
+  if (pauseBtn) pauseBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); onEvent('key', 'p'); });
 }
 
 export function readInput() {
@@ -47,8 +60,8 @@ export function readInput() {
     x += clamp(pointer.x * 1.7, -1, 1);
     y += clamp(-pointer.y * 1.7, -1, 1);
   }
-  let flap = keys.has(' ') || keys.has('f');
-  let dive = keys.has('shift') || keys.has('control');
+  let flap = keys.has(' ') || keys.has('f') || touchBtn.flap;
+  let dive = keys.has('shift') || keys.has('control') || touchBtn.dive;
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
   for (const pad of pads) {
     if (!pad || !pad.connected) continue;
@@ -59,8 +72,4 @@ export function readInput() {
     if (pad.buttons[1] && pad.buttons[1].pressed) dive = true;
   }
   return { x: clamp(x, -1, 1), y: clamp(y, -1, 1), flap, dive };
-}
-
-export function takePressed() {
-  return pressed.splice(0, pressed.length);
 }

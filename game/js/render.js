@@ -1,5 +1,5 @@
 // Chase-view renderer: dawn sky, projected wetland/terrace/coast terrain,
-// thermal spirals, target rings, the rival grey flock and the 41-bird
+// thermal spirals, target rings, the rival tan flock and the 41-bird
 // flock itself. The lead bird is the hero: large, banked, black flight
 // feathers against a white body so it reads as a bird at thumbnail size.
 // Followers are placed in screen space around the leader (morphing between
@@ -19,10 +19,15 @@ function cachedGrad(ctx, key, make) {
 }
 const FOCAL = 1500, CAM_BACK = 260, HORIZON = 318;
 
+// Three real cameras (C cycles): chase, wide (whole flock + terrain),
+ // close (lead bird fills frame). Focal length, flock spread and hero
+ // span all scale together, so each mode is a different view, not a zoom
+ // of the hero sprite alone.
+export function camScale() { return G.cam === 1 ? 0.72 : G.cam === 2 ? 1.3 : 1; }
 export function project(x, y, z) {
   const dz = z - (G.z - CAM_BACK);
   if (dz < 24) return null;
-  const s = FOCAL / dz;
+  const s = FOCAL * camScale() / dz;
   return { x: W / 2 + (x - G.x) * s, y: HORIZON - (y - (G.y + 18)) * s, s, dz };
 }
 export function leadPos() {
@@ -244,8 +249,8 @@ function drawLegIdentity(ctx, L, z0, seg) {
         if (p) pts.push(p);
       }
       if (pts.length < 3) continue;
-      ctx.strokeStyle = zi % 2 ? 'rgba(255,226,150,0.5)' : 'rgba(70,110,52,0.55)';
-      ctx.lineWidth = clamp(pts[3].s * 1.1, 1, 5);
+      ctx.strokeStyle = zi % 2 ? 'rgba(255,226,150,0.78)' : 'rgba(52,92,40,0.8)';
+      ctx.lineWidth = clamp(pts[3].s * 2.0, 1.6, 8);
       ctx.beginPath();
       pts.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
       ctx.stroke();
@@ -380,6 +385,12 @@ function drawLanding(ctx, L) {
 }
 
 function drawThermals(ctx) {
+  // Only the nearest thermal in label range gets a name pill.
+  let labelIdx = -1, labelDz = 1e9;
+  G.thermals.forEach((t, i) => {
+    const dz = t.z - (G.z - CAM_BACK);
+    if (dz > 700 && dz < 1700 && dz < labelDz) { labelDz = dz; labelIdx = i; }
+  });
   for (const t of G.thermals) {
     const base = project(t.x, 0, t.z);
     if (!base || base.dz > 3400) continue;
@@ -388,17 +399,35 @@ function drawThermals(ctx) {
     if (!topY) continue;
     const rBase = t.radius * base.s * 0.5, rTop = t.radius * topY.s * 0.62;
     // Rising spiral: stacked arcs climbing the column, brighter when ridden.
-    for (let i = 0; i < 7; i++) {
-      const ph = (G.time * 0.55 + t.seed + i / 7) % 1;
+    // A soft warm column behind the arcs so the thermal reads at thumbnail size.
+    if (base.dz < 2600) {
+      ctx.fillStyle = active ? 'rgba(255,160,140,0.13)' : 'rgba(255,170,150,0.07)';
+      ctx.beginPath();
+      ctx.ellipse(base.x, (base.y + topY.y) / 2, rBase * 0.62,
+        Math.abs(base.y - topY.y) / 2, 0, 0, TAU);
+      ctx.fill();
+    }
+    for (let i = 0; i < 9; i++) {
+      const ph = (G.time * 0.55 + t.seed + i / 9) % 1;
       const y = lerp(base.y, topY.y, ph);
       const r = lerp(rBase, rTop, ph) * (0.72 + 0.28 * Math.sin(ph * Math.PI));
-      const a = (active ? 0.66 : 0.34) * Math.sin(ph * Math.PI);
+      const a = (active ? 0.85 : 0.55) * Math.sin(ph * Math.PI);
       ctx.beginPath();
       ctx.ellipse(base.x + Math.sin(ph * 9 + t.seed) * r * 0.16, y, r, r * 0.24,
         0, Math.PI * (0.08 + ph * 0.5), Math.PI * (1.25 + ph * 0.5));
-      ctx.strokeStyle = 'rgba(255,170,150,' + a.toFixed(2) + ')';
-      ctx.lineWidth = clamp(base.s * (active ? 1.7 : 1.1), 1, 5);
+      ctx.strokeStyle = 'rgba(255,196,168,' + a.toFixed(2) + ')';
+      ctx.lineWidth = clamp(base.s * (active ? 2.4 : 1.7), 1.4, 7);
       ctx.stroke();
+    }
+    // Label the nearest thermal so the system is named in frame.
+    if (G.thermals.indexOf(t) === labelIdx && G.phase !== 'title' && topY.y > 104) {
+      ctx.font = '700 15px Georgia, serif'; ctx.textAlign = 'center';
+      const tw = ctx.measureText('THERMAL').width + 20;
+      ctx.fillStyle = 'rgba(18,16,38,0.72)';
+      const lx = clamp(base.x - rBase * 0.7, 150, W - 150);
+      ctx.beginPath(); ctx.roundRect(lx - tw / 2, topY.y - 30, tw, 24, 12); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,170,150,0.9)'; ctx.lineWidth = 1.4; ctx.stroke();
+      ctx.fillStyle = '#ffd9c8'; ctx.fillText('THERMAL', lx, topY.y - 14);
     }
     // Two small birds circling inside the rising column.
     if (base.dz < 2200) {
@@ -427,9 +456,14 @@ function drawRings(ctx) {
     if (rad < 7) continue;
     const kind = RING_KINDS[r.kind];
     const isNext = r === next;
-    // Halo, torus body, inner rim light.
+    // Halo, torus body, inner rim light. Violet/teal gates glow as hard
+    // as the gold ring so the requirement reads at thumbnail size.
     ctx.beginPath(); ctx.arc(p.x, p.y, rad * 1.16, 0, TAU);
-    ctx.strokeStyle = kind.color + (isNext ? '44' : '22'); ctx.lineWidth = rad * (isNext ? 0.3 : 0.16); ctx.stroke();
+    ctx.strokeStyle = kind.color + (isNext ? '66' : '2a'); ctx.lineWidth = rad * (isNext ? 0.36 : 0.16); ctx.stroke();
+    if (isNext) {
+      ctx.beginPath(); ctx.arc(p.x, p.y, rad * 0.86, 0, TAU);
+      ctx.strokeStyle = kind.color + '55'; ctx.lineWidth = rad * 0.1; ctx.stroke();
+    }
     const grad = ctx.createLinearGradient(p.x - rad, p.y - rad, p.x + rad, p.y + rad);
     grad.addColorStop(0, '#fff6da'); grad.addColorStop(0.45, kind.color);
     grad.addColorStop(1, '#8a5a20');
@@ -455,12 +489,119 @@ function drawRings(ctx) {
   }
 }
 
+
+// Lead stork, rear-three-quarter chase pose: body axis diagonal toward
+// the ring (head upper-right, tail lower-left), wings swept perpendicular
+// to the body, legs trailing behind. Drawn separately from followers so
+// the hero reads as flying forward, never upright facing the camera.
+function drawLeadBird(ctx, x, y, span, flap, bank, opts = {}) {
+  const body = '#fdf8ec', shade = '#e3d3b8', flight = '#23202e', accent = '#e8762c';
+  ctx.save(); ctx.translate(x, y); ctx.rotate(bank * 0.55 - 0.17); // nose toward cruise
+  const u = span / 100; // unit
+  const lift = Math.sin(flap) * 13 * u;
+  // Far wing (upper-left): white coverts, black flight feathers.
+  ctx.beginPath();
+  ctx.moveTo(-2 * u, -6 * u);
+  ctx.quadraticCurveTo(-26 * u, -20 * u - lift, -52 * u, -26 * u - lift);
+  ctx.quadraticCurveTo(-34 * u, -8 * u - lift * 0.5, -4 * u, 4 * u);
+  ctx.closePath(); ctx.fillStyle = shade; ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(-30 * u, -17 * u - lift * 0.8);
+  ctx.quadraticCurveTo(-44 * u, -24 * u - lift, -52 * u, -26 * u - lift);
+  ctx.quadraticCurveTo(-42 * u, -13 * u - lift * 0.6, -28 * u, -6 * u - lift * 0.4);
+  ctx.closePath(); ctx.fillStyle = flight; ctx.fill();
+  // Tail fan at lower-left, behind the body.
+  ctx.beginPath();
+  ctx.moveTo(-12 * u, 14 * u);
+  ctx.lineTo(-30 * u, 30 * u);
+  ctx.quadraticCurveTo(-16 * u, 36 * u, -2 * u, 26 * u);
+  ctx.closePath(); ctx.fillStyle = flight; ctx.fill();
+  ctx.strokeStyle = 'rgba(255,240,220,0.4)'; ctx.lineWidth = Math.max(0.8, 0.5 * u);
+  for (let f = 0; f < 4; f++) {
+    ctx.beginPath(); ctx.moveTo((-10 + f * 2) * u, 16 * u);
+    ctx.lineTo((-27 + f * 7) * u, 31 * u); ctx.stroke();
+  }
+  // Trailing legs along the body axis (longer, feet down, on approach).
+  const legExt = opts.feet > 1 ? 1.5 : 1;
+  ctx.strokeStyle = accent; ctx.lineCap = 'round';
+  ctx.lineWidth = Math.max(1.6, 1.5 * u);
+  for (const off of [-3, 3]) {
+    ctx.beginPath();
+    ctx.moveTo((-8 + off) * u, 18 * u);
+    ctx.lineTo((-27 + off) * u * legExt, 30 * u * legExt);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo((-27 + off) * u * legExt, 30 * u * legExt);
+    ctx.lineTo((-21 + off) * u * legExt, 34 * u * legExt);
+    ctx.stroke();
+  }
+  // Body: tapered, diagonal from tail (lower-left) to chest (upper-right).
+  const bg = ctx.createLinearGradient(-14 * u, 20 * u, 20 * u, -18 * u);
+  bg.addColorStop(0, shade); bg.addColorStop(0.45, body); bg.addColorStop(1, '#fffdf4');
+  ctx.beginPath();
+  ctx.moveTo(-16 * u, 20 * u);
+  ctx.quadraticCurveTo(-14 * u, -2 * u, 6 * u, -16 * u);
+  ctx.quadraticCurveTo(20 * u, -24 * u, 24 * u, -14 * u);
+  ctx.quadraticCurveTo(18 * u, 6 * u, -2 * u, 20 * u);
+  ctx.quadraticCurveTo(-10 * u, 26 * u, -16 * u, 20 * u);
+  ctx.closePath(); ctx.fillStyle = bg; ctx.fill();
+  ctx.strokeStyle = 'rgba(120,90,60,0.4)'; ctx.lineWidth = Math.max(0.8, 0.5 * u); ctx.stroke();
+  // Near wing (lower-right), swept back with black tip and finger feathers.
+  ctx.beginPath();
+  ctx.moveTo(2 * u, -4 * u);
+  ctx.quadraticCurveTo(28 * u, 2 * u - lift * 0.6, 50 * u, 16 * u - lift);
+  ctx.quadraticCurveTo(30 * u, 18 * u - lift * 0.4, 0, 12 * u);
+  ctx.closePath(); ctx.fillStyle = body; ctx.fill();
+  ctx.strokeStyle = 'rgba(120,90,60,0.35)'; ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(28 * u, 4 * u - lift * 0.7);
+  ctx.quadraticCurveTo(42 * u, 10 * u - lift, 50 * u, 16 * u - lift);
+  ctx.quadraticCurveTo(38 * u, 19 * u - lift * 0.5, 26 * u, 13 * u - lift * 0.4);
+  ctx.closePath(); ctx.fillStyle = flight; ctx.fill();
+  ctx.strokeStyle = flight; ctx.lineCap = 'round';
+  for (let f = 0; f < 4; f++) {
+    ctx.lineWidth = Math.max(1.6, 1.7 * u);
+    ctx.beginPath();
+    ctx.moveTo((40 + f * 2.5) * u, (11 + f * 1.6) * u - lift);
+    ctx.lineTo((52 + f * 1.5) * u, (17 + f * 2.2) * u - lift);
+    ctx.stroke();
+  }
+  // Covert scallops on the near wing.
+  ctx.strokeStyle = 'rgba(150,118,84,0.4)'; ctx.lineWidth = Math.max(0.8, 0.5 * u);
+  for (let row = 0; row < 3; row++) {
+    ctx.beginPath();
+    ctx.moveTo((4 + row * 3) * u, (0 + row * 4) * u);
+    ctx.quadraticCurveTo(22 * u, (4 + row * 4) * u - lift * 0.5, 38 * u, (10 + row * 3) * u - lift * 0.8);
+    ctx.stroke();
+  }
+  // Neck and head ahead of the chest, beak pointing forward (upper-right).
+  ctx.strokeStyle = body; ctx.lineCap = 'round'; ctx.lineWidth = 6.5 * u;
+  ctx.beginPath(); ctx.moveTo(16 * u, -16 * u);
+  ctx.quadraticCurveTo(26 * u, -24 * u, 32 * u, -29 * u); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(34 * u, -31 * u, 5.5 * u, 4.6 * u, -0.6, 0, TAU);
+  ctx.fillStyle = body; ctx.fill();
+  ctx.beginPath(); // long orange beak, forward
+  ctx.moveTo(37 * u, -35 * u); ctx.lineTo(41 * u, -31 * u); ctx.lineTo(56 * u, -40 * u);
+  ctx.closePath(); ctx.fillStyle = accent; ctx.fill();
+  ctx.strokeStyle = flight; ctx.lineWidth = Math.max(1.4, 1.3 * u);
+  ctx.beginPath(); ctx.moveTo(38 * u, -33 * u);
+  ctx.quadraticCurveTo(33 * u, -30 * u, 30 * u, -26 * u); ctx.stroke();
+  ctx.fillStyle = '#1d1a26';
+  ctx.beginPath(); ctx.arc(35 * u, -32 * u, 1.1 * u, 0, TAU); ctx.fill();
+  // Dawn rim light along the back.
+  ctx.strokeStyle = 'rgba(255,190,110,0.85)'; ctx.lineWidth = Math.max(1, 1.1 * u);
+  ctx.beginPath(); ctx.moveTo(-12 * u, 14 * u);
+  ctx.quadraticCurveTo(-8 * u, -6 * u, 10 * u, -19 * u); ctx.stroke();
+  ctx.restore();
+}
+
 // One bird, chase view from behind and slightly above: broad wings with
 // separated black flight feathers, white body, long neck, head and orange
 // beak ahead, tail fan and trailing legs behind. span = wingtip to wingtip.
 export function drawBird(ctx, x, y, span, flap, bank, opts = {}) {
+  if (opts.lead) { drawLeadBird(ctx, x, y, span, flap, bank, opts); return; }
   if (span < 96 && !opts.lead && !opts.detail) {
-    const bodyC = opts.rival ? '#aeb8cc' : opts.juvenile ? '#e9dcc4' : '#fdf8ec';
+    const bodyC = opts.rival ? '#d8c9b8' : opts.juvenile ? '#e9dcc4' : '#fdf8ec';
     const flightC = opts.rival ? '#2e3548' : '#23202e';
     ctx.save(); ctx.translate(x, y); ctx.rotate(bank);
     const lift = Math.sin(flap) * span * 0.22, half = span / 2;
@@ -496,15 +637,15 @@ export function drawBird(ctx, x, y, span, flap, bank, opts = {}) {
     ctx.beginPath();
     ctx.moveTo(-span * 0.005, -span * 0.36); ctx.lineTo(span * 0.035, -span * 0.36);
     ctx.lineTo(span * 0.024, -span * 0.55); ctx.closePath();
-    ctx.fillStyle = opts.rival ? '#565e70' : '#e8762c'; ctx.fill();
+    ctx.fillStyle = opts.rival ? '#c96a2e' : '#e8762c'; ctx.fill();
     ctx.restore();
     return;
   }
   const lead = !!opts.lead, rival = !!opts.rival;
-  const body = rival ? '#8d94a6' : opts.juvenile ? '#e9dcc4' : '#fdf8ec';
-  const shade = rival ? '#626a7d' : opts.juvenile ? '#c9b18c' : '#e3d3b8';
+  const body = rival ? '#cbb59c' : opts.juvenile ? '#e9dcc4' : '#fdf8ec';
+  const shade = rival ? '#a68a6d' : opts.juvenile ? '#c9b18c' : '#e3d3b8';
   const flight = rival ? '#3c4356' : '#23202e';
-  const accent = rival ? '#565e70' : '#e8762c';
+  const accent = rival ? '#c96a2e' : '#e8762c';
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(bank);
@@ -597,19 +738,19 @@ export function drawBird(ctx, x, y, span, flap, bank, opts = {}) {
   ctx.strokeStyle = body; ctx.lineCap = 'round';
   ctx.lineWidth = span * 0.052;
   ctx.beginPath(); ctx.moveTo(0, -span * 0.16);
-  ctx.quadraticCurveTo(span * 0.018, -span * 0.27, span * 0.012, -span * 0.335);
+  ctx.quadraticCurveTo(span * 0.03, -span * 0.25, span * 0.035, -span * (lead ? 0.29 : 0.335));
   ctx.stroke();
   ctx.strokeStyle = 'rgba(255,190,110,0.7)'; ctx.lineWidth = Math.max(1, span * 0.01);
   ctx.beginPath(); ctx.moveTo(span * 0.032, -span * 0.18);
   ctx.quadraticCurveTo(span * 0.045, -span * 0.27, span * 0.038, -span * 0.33);
   ctx.stroke();
-  const headY = -span * 0.36;
+  const headY = -span * (lead ? 0.315 : 0.36);
   ctx.beginPath(); ctx.ellipse(span * 0.012, headY, span * 0.045, span * 0.058, 0, 0, TAU);
   ctx.fillStyle = body; ctx.fill();
   ctx.beginPath(); // beak
   ctx.moveTo(span * 0.0, headY - span * 0.035);
   ctx.lineTo(span * 0.028, headY - span * 0.035);
-  ctx.lineTo(span * 0.02, headY - span * 0.21);
+  ctx.lineTo(span * 0.045, headY - span * (lead ? 0.13 : 0.21));
   ctx.closePath(); ctx.fillStyle = accent; ctx.fill();
   if (span > 90) { // black eye-stripe from beak through the eye, stork marking
     ctx.strokeStyle = flight; ctx.lineWidth = Math.max(1.4, span * 0.012);
@@ -631,10 +772,11 @@ export function drawBird(ctx, x, y, span, flap, bank, opts = {}) {
     // Trailing orange legs with feet, stork-style.
     ctx.strokeStyle = accent; ctx.lineWidth = Math.max(1.4, span * 0.011);
     for (const sgn of [-1, 1]) {
+      const legLen = span * 0.34 * (opts.feet || 1) * (lead && !(opts.feet > 1) ? 0.52 : 1);
       ctx.beginPath(); ctx.moveTo(sgn * span * 0.028, span * 0.16);
-      ctx.lineTo(sgn * span * 0.04, span * 0.34 * (opts.feet || 1)); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(sgn * span * 0.04, span * 0.34 * (opts.feet || 1));
-      ctx.lineTo(sgn * span * 0.07, span * 0.375 * (opts.feet || 1)); ctx.stroke();
+      ctx.lineTo(sgn * span * 0.045, legLen); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(sgn * span * 0.045, legLen);
+      ctx.lineTo(sgn * span * 0.075, legLen + span * 0.035); ctx.stroke();
     }
   }
   ctx.restore();
@@ -645,22 +787,23 @@ function slotScreen(formIdx, i, lead) {
   const [dx, dy, dz] = formationSlot(formIdx, i);
   const rank = Math.ceil(i / 2);
   let sx, sy, span;
-  if (formIdx === 0) { // V arms sweeping down-out to the frame edges
-    sx = lead.x + dx * 6.15; sy = lead.y - 96 + rank * 3.3 - dy * 2;
+  if (formIdx === 0) { // V: leader high at the point, arms drooping down-out
+    sx = lead.x + dx * 6.15; sy = lead.y - 132 + rank * 5.6 - dy * 2;
     span = 53 + rank * 2.1;
-  } else if (formIdx === 1) { // ARROW spear trailing below the leader
+  } else if (formIdx === 1) { // ARROW: elongated spear trailing lower-left
     const row = Math.floor((i - 1) / 4);
-    sx = lead.x + dx * (8.6 + row * 1.7); sy = lead.y - 26 + row * 21 - dy * 3;
-    span = 52 + row * 2.8;
-  } else if (formIdx === 2) { // BALL: compact golden-angle disc around leader
-    const a = i * 2.39996, rr = 38 + (i / 40) * 146;
-    sx = lead.x + Math.cos(a) * rr * 1.28;
-    sy = lead.y - 22 + Math.sin(a) * rr * 0.74;
-    span = 38 + (i / 40) * 24 + Math.max(0, Math.sin(a)) * 10;
-  } else { // RIBBON: sine wave wider than the leader's wingspan
+    sx = lead.x + dx * (4.2 + row * 2.4) - row * 17;
+    sy = lead.y - 30 + row * 25 - dy * 3;
+    span = 48 + row * 2.6;
+  } else if (formIdx === 2) { // BALL: dense golden-angle murmuration disc
+    const a = i * 2.39996, rr = 26 + (i / 40) * 118;
+    sx = lead.x + Math.cos(a) * rr * 1.3;
+    sy = lead.y - 26 + Math.sin(a) * rr * 0.68;
+    span = 40 + (i / 40) * 22 + Math.max(0, Math.sin(a)) * 10;
+  } else { // RIBBON: tall sine wave wider than the leader's wingspan
     const ph = (i - 1) / 39;
     sx = lead.x + (ph - 0.5) * 920;
-    sy = lead.y - 92 + Math.sin(ph * Math.PI * 3) * 52 + ph * 40;
+    sy = lead.y - 104 + Math.sin(ph * Math.PI * 3) * 74 + ph * 44;
     span = 48 + Math.sin(ph * Math.PI) * 16;
   }
   return { x: sx, y: sy + Math.sin(G.flapPhase * 0.9 + i * 1.31) * 3.2, span, dz };
@@ -673,28 +816,32 @@ function drawFlock(ctx) {
   for (let i = 1; i < G.birds; i++) {
     const a = slotScreen(G.formFrom, i, lead);
     const b = slotScreen(G.form, i, lead);
+    const cs = camScale();
     birds.push({
-      x: lerp(a.x, b.x, ease) + clamp(G.vx, -40, 40) * 0.35,
-      y: lerp(a.y, b.y, ease), span: lerp(a.span, b.span, ease), i,
+      x: lead.x + (lerp(a.x, b.x, ease) - lead.x) * cs + clamp(G.vx, -40, 40) * 0.35,
+      y: lead.y + (lerp(a.y, b.y, ease) - lead.y) * cs,
+      span: lerp(a.span, b.span, ease) * cs, i,
     });
   }
   // Soft shadow of the whole flock on the water/fields below.
+  const cs = camScale();
   ctx.fillStyle = 'rgba(24,28,48,0.30)';
   for (const sgn of [-1, 1]) {
     ctx.beginPath();
-    ctx.ellipse(lead.x + sgn * 235 + 34, lead.y + 178,
-      250 + FORMATIONS[G.form].spread * 60, 24, sgn * -0.06, 0, TAU);
+    ctx.ellipse(lead.x + (sgn * 235 + 34) * cs, lead.y + 178 * cs,
+      (250 + FORMATIONS[G.form].spread * 60) * cs, 24 * cs, sgn * -0.06, 0, TAU);
     ctx.fill();
   }
   ctx.beginPath();
-  ctx.ellipse(lead.x + 30, lead.y + 196, 190, 20, 0, 0, TAU);
+  ctx.ellipse(lead.x + 30 * cs, lead.y + 196 * cs, 190 * cs, 20 * cs, 0, 0, TAU);
   ctx.fill();
   // Followers first (smallest last drawn nearest), leader hero on top.
   if (G.morphT < 1) {
     ctx.globalAlpha = (1 - G.morphT) * 0.4;
     for (let i = 1; i < G.birds; i += 2) {
       const a = slotScreen(G.formFrom, i, lead);
-      drawBird(ctx, a.x, a.y, a.span, G.flapPhase + i * 0.62, G.bank * 0.72);
+      drawBird(ctx, lead.x + (a.x - lead.x) * cs, lead.y + (a.y - lead.y) * cs,
+        a.span * cs, G.flapPhase + i * 0.62, G.bank * 0.72);
     }
     ctx.globalAlpha = 1;
   }
@@ -704,13 +851,13 @@ function drawFlock(ctx) {
     drawBird(ctx, b.x, b.y, b.span, G.flapPhase + b.i * 0.62,
       G.bank * 0.72 + Math.sin(b.i * 2.1) * 0.05, { juvenile: b.i % 5 === 3 });
   }
-  const leadSpan = G.phase === 'title' ? 400 : (G.closeCam ? 460 : 302);
+  const leadSpan = (G.phase === 'title' ? 400 : 268) * camScale();
   drawBird(ctx, lead.x, lead.y, leadSpan, G.flapPhase, G.bank,
     { lead: true, feet: G.z > G.landingZ - 1100 ? 1.45 : 1 });
 }
 
 function drawRival(ctx) {
-  // Grey rival flock crossing high, deterministic pace.
+  // Tan rival flock crossing high, deterministic pace.
   const prog = (G.z / leg().length * 1.08 + 0.03) % 1.3;
   const cx = -260 + prog * (W + 520);
   const cy = 148 + Math.sin(G.time * 0.7) * 18;
@@ -726,10 +873,21 @@ function drawRival(ctx) {
     const ry = cy + Math.sin(ph * Math.PI * 2.4) * 30 + ph * 26;
     const bx = vx + (rx - vx) * ribbonMix;
     const by = vy + (ry - vy) * ribbonMix;
-    drawBird(ctx, bx, by, i === 0 ? 44 : 28 + rank * 1.1,
+    drawBird(ctx, bx, by, i === 0 ? 48 : 31 + rank * 1.1,
       G.flapPhase * 1.08 + i * 0.7, 0.1, { rival: true });
   }
   ctx.globalAlpha = 1;
+  // Name the rival in frame: it is a racing flock, not scenery.
+  if (G.phase !== 'title' && cx > 120 && cx < W - 120) {
+    ctx.font = '700 12px Georgia, serif'; ctx.textAlign = 'center';
+    const label = 'RIVAL FLOCK ' + G.rivalRings;
+    const tw = ctx.measureText(label).width + 18;
+    const ly = Math.abs(cx - W / 2) < 300 ? cy + 52 : cy - 58;
+    ctx.fillStyle = 'rgba(18,16,38,0.66)';
+    ctx.beginPath(); ctx.roundRect(cx - tw / 2, ly, tw, 23, 11); ctx.fill();
+    ctx.strokeStyle = 'rgba(216,201,184,0.8)'; ctx.lineWidth = 1.2; ctx.stroke();
+    ctx.fillStyle = '#e8dcc8'; ctx.fillText(label, cx, ly + 16);
+  }
 }
 
 function drawRain(ctx) {
@@ -745,7 +903,7 @@ function drawRain(ctx) {
     ctx.fillStyle = grad;
     ctx.fillRect(p.x - w / 2, p.y - 90, w, 350);
   }
-  if (G.rainNow) {
+  if (G.rainNow && !REDUCED_MOTION) {
     ctx.strokeStyle = 'rgba(200,220,245,0.5)'; ctx.lineWidth = 1.4;
     ctx.beginPath();
     for (let i = 0; i < 90; i++) {
@@ -804,6 +962,24 @@ export function renderWorld(ctx) {
   drawLanding(ctx, L);
   drawThermals(ctx);
   drawRings(ctx);
+  // Trajectory cue: dotted line from the lead bird to the next ring, so
+  // every frame reads as threading the gate, not merely near it.
+  const nr = nextRing();
+  if (nr && G.phase === 'fly') {
+    const rp = project(nr.x, nr.y, nr.z);
+    const lp = leadPos();
+    if (rp && rp.dz < 1900) {
+      ctx.save();
+      ctx.setLineDash([3, 7]);
+      ctx.strokeStyle = 'rgba(255,224,150,0.9)';
+      ctx.lineWidth = 3.4; ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(lp.x + 70, lp.y - 70);
+      ctx.quadraticCurveTo((lp.x + rp.x) / 2 + 30, (lp.y + rp.y) / 2 - 46, rp.x, rp.y);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
   drawRival(ctx);
   drawFlock(ctx);
   drawParticles(ctx);

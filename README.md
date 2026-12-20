@@ -1,4 +1,4 @@
-# MURMURATION LINE: lead 41 storks, morph 4 formations, thread 36 rings, land on water
+# MURMURATION LINE: lead 41 storks, morph 4 formations, thread 36 rings across 3 dawn legs, ride 18 thermals, out-ring the rival flock, S-grade water landing
 
 [![make.fun](https://make.fun/badge/best-flight-game-20261220-1200.svg)](https://make.fun/bounty/best-flight-game-20261220-1200)
 [![rank](https://make.fun/badge/best-flight-game-20261220-1200/goodghost1/best-flight-game-20261220-1200-entry/rank.svg)](https://make.fun/bounty/best-flight-game-20261220-1200)
@@ -19,14 +19,23 @@ shape:
 | **3 BALL** | Tight murmuration ball | Sharp turns, flock rests and recovers | Violet BALL gates |
 | **4 RIBBON** | Wide sine wave | Widest gate, climbs thermals hardest | Thermal rings, ring edges |
 
-Across **3 dawn legs** (Wetland Dawn, Terrace Gold, Storm Coast) you thread
+Across **3 dawn legs**, each its own mission with its own ring composition,
+gate order, rival pace and thermal strength — Wetland Dawn teaches the
+morph, Terrace Gold is thermal- and rose-ring-heavy with stronger lift,
+Storm Coast is speed-gate-heavy in rain cells against a faster rival —
+you thread
 **36 target rings**: gold rings pay, rose rings refill stamina,
 violet formation gates pay full points only in their named shape, and teal
 speed gates want their printed knots. **18 thermal spirals** rise over warm
 water — ride one to climb and feed the flock. Consecutive rings stack a
-**combo to x5** that a miss snaps and a 28-second timer fades. Stamina is the flock's shared heart:
+**combo to x5** that a miss snaps and a 28-second timer fades; a
+**PERFECT centre thread** pays half again, an edge graze can startle a
+bird out of the flock, and each counted thermal lets a rested straggler
+rejoin. The next-three-rings queue in the HUD makes morph planning
+visible, and gate width blends with the morph, so the shape must exist
+before it earns the catch. Stamina is the flock's shared heart:
 ARROW, flapping and rain cells drain it, BALL and thermals restore it, and
-an exhausted flock sheds tired birds to the reeds one by one. A grey rival
+an exhausted flock sheds tired birds to the reeds one by one. A tan rival
 flock crosses the sky on its own ring pace — out-ring it for a bonus.
 Radio calls from Sari at the reed station and Bimo at the lighthouse talk
 you home, gusts shove the line sideways, and each leg ends with a
@@ -48,11 +57,13 @@ wind, wingbeat, morph-whoosh, chime, splash and generative dawn-chorus
 audio that thickens with your combo — no files, no network. A gamepad
 works too: left stick steers, A flaps, B dives.
 
-The four screenshots show the mechanic, in order: **cover** — V formation
-approaching a gold ring over the wetlands; **ball** — the flock compressed
-into BALL for the violet gate; **ribbon** — the wide sine ribbon at the
-RIBBON gate over the terraces; **approach** — BALL slowing over the
-buoy-lit landing water with the approach plate lit.
+The four screenshots show all four formations and all three legs, in
+order: **cover** — V formation approaching a gold ring over the Wetland
+Dawn, rival flock labelled crossing high; **ribbon** — the wide sine
+ribbon at the violet RIBBON gate over Terrace Gold, thermal spiral
+labelled; **storm** — ARROW spear at 83 kt toward the teal speed gate
+in Storm Coast rain; **approach** — the flock compressed into BALL for the Storm Coast finale,
+slowing over the buoy-lit landing water with the approach plate lit.
 
 ## Play
 
@@ -64,22 +75,22 @@ node serve.ts        # then open http://localhost:8080
 ```
 
 Arrows/WASD bank and pitch (or hold the mouse / touch to steer, wheel or
-two-finger tap morphs), 1/2/3/4 morph formation, Q/E cycle, Space flap,
-Shift dive, C close camera, P pause, M mute, H help, Enter launch/next,
+two-finger tap morphs; on touch screens FLAP/DIVE/MORPH/PAUSE buttons appear), 1/2/3/4 morph formation, Q/E cycle, Space flap,
+Shift dive, C camera (chase/wide/close), P pause, M mute, H help, Enter launch/next,
 R refly. Screenshot staging lives at
-`?shot=cover|ball|ribbon|approach|storm|title` and `?shot=autotest` flies leg 1
+`?shot=cover|ribbon|storm|approach|ball|title` and `?shot=autotest` flies leg 1
 start to finish with the autopilot; `?auto=1` is a live autopilot demo.
 
 ## Layout
 
 - `game/js/config.js` — `FORMATIONS` physics table, `formationSlot()`, 3 legs, goals, stamps
 - `game/js/state.js` — `morphTo()`, thermal lift and stamina economy in `update()`, `ringCrossed()`, `finishLanding()` splashdown grading
-- `game/js/render.js` — `slotScreen()` follower morph interpolation, `drawBird()` lead stork, projected terrain, rival flock, thermal spirals
+- `game/js/render.js` — `slotScreen()` follower morph interpolation, `drawLeadBird()` lead stork, projected terrain, rival flock, thermal spirals
 - `game/js/hud.js` — edge-hugging lit tapes, heading strip, formation chips, counter strip
 - `game/js/screens.js` — title, briefing with forecast, pause, help, splashdown and crash reports
 - `game/js/input.js` — keyboard, mouse, touch and gamepad steering
 - `game/js/audio.js` — synthesised wind, flap, morph, chime, splash and generative music
-- `game/js/autopilot.js` — `autopilotIntent()` policy and `stageShot()` fixed-seed screenshot staging (cover/ball/ribbon/approach)
+- `game/js/autopilot.js` — `autopilotIntent()` policy and `stageShot()` fixed-seed screenshot staging (cover/ribbon/storm/approach)
 - `game/js/rng.js` — deterministic course layout and screenshot seeds
 - `game/js/main.js` — fixed-step loop, layered rendering, screen flow
 - `serve.ts` — tiny local static server for playing from the repo

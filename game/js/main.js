@@ -6,7 +6,7 @@ import { renderHud } from './hud.js';
 import { attachInput, readInput } from './input.js';
 import { renderWorld } from './render.js';
 import {
-  renderBrief, renderCrash, renderHelp, renderPause, renderReport, renderTitle, saveBest,
+  loadStamps, renderBrief, renderCrash, renderHelp, renderPause, renderReport, renderTitle, saveBest,
 } from './screens.js';
 import { G, morphTo, newLeg, speedKt, startFlying, summary, update, updateParticles } from './state.js';
 
@@ -53,15 +53,25 @@ function onEvent(type, value) {
     return;
   }
   const k = value;
-  if (k === 'm') { toggleMute(); return; }
-  if (k === 'h') { G.overlay = G.overlay === 'help' ? null : 'help'; return; }
+  if (k === 'm') { G.toast = toggleMute() ? 'SOUND OFF — M to unmute' : 'SOUND ON'; G.toastT = 2; return; }
+  if (k === 'c' && G.phase !== 'landed' && G.phase !== 'crashed') { G.cam = ((G.cam || 0) + 1) % 3; return; }
+  if (k === 'h') {
+    if (G.overlay === 'help') G.overlay = G.prevOverlay || null;
+    else { G.prevOverlay = G.overlay; G.overlay = 'help'; }
+    return;
+  }
   if (k === 'p' || k === 'escape') {
-    if (G.overlay) G.overlay = null;
+    if (G.overlay === 'help') G.overlay = G.prevOverlay || null;
+    else if (G.overlay) G.overlay = null;
     else if (G.phase === 'fly') G.overlay = 'pause';
     return;
   }
   if (G.overlay) {
     if (k === 'r' && G.overlay === 'pause') { G.overlay = null; refly(); }
+    else if (k === 't' && G.overlay === 'pause') {
+      G.overlay = null; G.finishedLegs = []; newLeg(0, SEED); G.phase = 'title';
+      G.z = 1500; G.x = -8; G.y = 96; G.bank = 0.3; G.flapPhase = 1.1; G.time = 40;
+    }
     return;
   }
   if (G.phase === 'title') {
@@ -93,7 +103,7 @@ function onEvent(type, value) {
   } else if (k === 'q') cycleForm(-1);
   else if (k === 'e') cycleForm(1);
   else if (k === 'r') refly();
-  else if (k === 'c') G.closeCam = !G.closeCam;
+  else if (k === 'c') G.cam = ((G.cam || 0) + 1) % 3;
 }
 
 function draw() {
@@ -134,9 +144,13 @@ if (params.get('perf')) {
   if (!params.get('auto')) {
     G.z = 1500; G.x = -8; G.y = 96; G.bank = 0.3; G.flapPhase = 1.1; G.time = 40;
   }
+  loadStamps();
   attachInput(canvas, onEvent);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && G.phase === 'fly' && !G.overlay) G.overlay = 'pause';
+  });
+  window.addEventListener('blur', () => {
+    if (G.phase === 'fly' && !G.overlay) G.overlay = 'pause';
   });
   window.__murmuration = { G, summary, stageShot, flyAutopilot, draw };
   let last = performance.now(), acc = 0;
@@ -152,6 +166,9 @@ if (params.get('perf')) {
       };
       edge(2, () => onEvent('key', 'q'));
       edge(3, () => onEvent('key', 'e'));
+      edge(4, () => onEvent('key', 'q')); // LB morph back
+      edge(5, () => onEvent('key', 'e')); // RB morph forward
+      edge(6, () => onEvent('key', 'c')); // LT camera
       edge(9, () => onEvent('key', G.phase === 'fly' ? 'p' : 'enter'));
       edge(8, () => onEvent('key', 'h'));
     }
